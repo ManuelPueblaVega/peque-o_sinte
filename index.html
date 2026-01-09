@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Pequeño Sintetizador</title>
+    <style>
+        :root {
+            --bg-color: #1a1a2e;
+            --text-color: #ffffff;
+            --btn-1-color: #e94560; /* Rojo Rosado */
+            --btn-2-color: #0f3460; /* Azul Oscuro */
+            --btn-3-color: #533483; /* Violeta */
+            --btn-active-glow: #ffffff;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            touch-action: manipulation; /* Mejora respuesta táctil */
+            -webkit-user-select: none;
+            user-select: none;
+            overflow: hidden;
+        }
+
+        /* Encabezado */
+        header {
+            text-align: center;
+            padding: 20px;
+            width: 100%;
+        }
+
+        h1 {
+            margin: 0;
+            font-weight: 300;
+            letter-spacing: 2px;
+            font-size: 1.8rem;
+            text-transform: uppercase;
+        }
+
+        /* Botón de inicio de audio (Necesario para móviles) */
+        #start-btn {
+            background: transparent;
+            border: 2px solid rgba(255,255,255,0.3);
+            color: rgba(255,255,255,0.7);
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            margin-top: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        #start-btn.active {
+            background-color: #4cd137;
+            color: #000;
+            border-color: #4cd137;
+            box-shadow: 0 0 15px #4cd137;
+        }
+
+        /* Contenedor de los Círculos */
+        .synth-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 30px;
+            width: 100%;
+            padding: 20px;
+        }
+
+        /* Estilo de los Botones Circulares */
+        .note-btn {
+            width: 140px;
+            height: 140px;
+            border-radius: 50%;
+            border: none;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.5), inset 0 5px 10px rgba(255,255,255,0.1);
+            transition: transform 0.1s, box-shadow 0.1s, filter 0.1s;
+            position: relative;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .note-name {
+            font-size: 1.5rem;
+            font-weight: bold;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            pointer-events: none;
+        }
+        
+        .note-desc {
+            font-size: 0.8rem;
+            opacity: 0.8;
+            margin-top: 5px;
+            pointer-events: none;
+        }
+
+        /* Colores Específicos */
+        .btn-do-grave { background: linear-gradient(135deg, #FF6B6B, #EE5253); }
+        .btn-sol-medio { background: linear-gradient(135deg, #48DBFB, #0ABDE3); }
+        .btn-do-agudo { background: linear-gradient(135deg, #1DD1A1, #10AC84); }
+
+        /* Efecto al tocar */
+        .note-btn:active, .note-btn.active {
+            transform: scale(0.92);
+            box-shadow: 0 0 25px var(--btn-active-glow);
+            filter: brightness(1.2);
+        }
+
+        /* Footer */
+        footer {
+            padding: 15px;
+            text-align: center;
+            font-size: 0.8rem;
+            color: rgba(255,255,255,0.5);
+            width: 100%;
+            border-top: 1px solid rgba(255,255,255,0.05);
+            background: rgba(0,0,0,0.2);
+        }
+
+        /* Media Queries para pantallas pequeñas */
+        @media (max-height: 600px) {
+            .note-btn { width: 110px; height: 110px; }
+            .synth-container { gap: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Pequeño Sintetizador</h1>
+        <button id="start-btn">🔇 Tocar para activar sonido</button>
+    </header>
+
+    <div class="synth-container">
+        <!-- Do Agudo (C4) -->
+        <button class="note-btn btn-do-agudo" data-note="523.25">
+            <span class="note-name">Do</span>
+            <span class="note-desc">Agudo</span>
+        </button>
+
+        <!-- Sol Medio (G3) -->
+        <button class="note-btn btn-sol-medio" data-note="392.00">
+            <span class="note-name">Sol</span>
+            <span class="note-desc">Medio</span>
+        </button>
+
+        <!-- Do Grave (C3) -->
+        <button class="note-btn btn-do-grave" data-note="261.63">
+            <span class="note-name">Do</span>
+            <span class="note-desc">Grave</span>
+        </button>
+    </div>
+
+    <footer>
+        Creado por Manuel Puebla - Brotes Musicales
+    </footer>
+
+    <script>
+        // --- MOTOR DE AUDIO ---
+        let audioCtx;
+        const activeOscillators = {}; // Para evitar superposición
+        const startBtn = document.getElementById('start-btn');
+
+        // Inicializar Audio Context (Requisito de navegadores)
+        async function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                await audioCtx.resume();
+            }
+            startBtn.innerText = "🔊 Sonido Activado";
+            startBtn.classList.add('active');
+        }
+
+        startBtn.addEventListener('click', initAudio);
+        // También intentar iniciar al tocar cualquier parte la primera vez
+        document.body.addEventListener('touchstart', initAudio, { once: true });
+        document.body.addEventListener('click', initAudio, { once: true });
+
+
+        // Función para tocar nota
+        function playNote(freq, btnElement) {
+            if (!audioCtx) initAudio();
+            if (activeOscillators[freq]) return; // Ya está sonando
+
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            osc.type = 'triangle'; // Sonido suave tipo flauta
+            osc.frequency.value = freq;
+
+            // Envolvente de volumen (Attack)
+            gainNode.gain.setValueAtTime(0, audioCtx.currentTime);
+            gainNode.gain.linearRampToValueAtTime(0.5, audioCtx.currentTime + 0.1);
+
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start();
+
+            // Guardar referencia
+            activeOscillators[freq] = { osc, gainNode };
+            
+            // Efecto visual
+            btnElement.classList.add('active');
+        }
+
+        // Función para detener nota
+        function stopNote(freq, btnElement) {
+            if (activeOscillators[freq]) {
+                const { osc, gainNode } = activeOscillators[freq];
+
+                // Envolvente de salida (Release)
+                gainNode.gain.cancelScheduledValues(audioCtx.currentTime);
+                gainNode.gain.setValueAtTime(gainNode.gain.value, audioCtx.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.5);
+                
+                osc.stop(audioCtx.currentTime + 0.5);
+                delete activeOscillators[freq];
+            }
+            
+            // Quitar efecto visual
+            if(btnElement) btnElement.classList.remove('active');
+        }
+
+        // --- MANEJO DE EVENTOS TÁCTILES ---
+        const buttons = document.querySelectorAll('.note-btn');
+
+        buttons.forEach(btn => {
+            const freq = parseFloat(btn.getAttribute('data-note'));
+
+            // Touch (Móvil)
+            btn.addEventListener('touchstart', (e) => {
+                e.preventDefault(); // Evita scroll/zoom
+                playNote(freq, btn);
+            }, { passive: false });
+
+            btn.addEventListener('touchend', (e) => {
+                e.preventDefault();
+                stopNote(freq, btn);
+            });
+
+            // Mouse (PC para pruebas)
+            btn.addEventListener('mousedown', () => playNote(freq, btn));
+            btn.addEventListener('mouseup', () => stopNote(freq, btn));
+            btn.addEventListener('mouseleave', () => stopNote(freq, btn));
+        });
+
+    </script>
+</body>
+</html>
